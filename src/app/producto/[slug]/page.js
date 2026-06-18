@@ -1,0 +1,317 @@
+'use client';
+
+import Link from 'next/link';
+import { useState, useEffect } from 'react';
+import { formatPrice } from '@/lib/utils';
+import { useCart } from '@/context/CartContext';
+import { supabase } from '@/lib/supabase';
+import { useParams } from 'next/navigation';
+
+const DEFAULT_PRODUCT = {
+  name: 'Refrigerador Smart Bespoke 4 Puertas',
+  price: 3200,
+  description: 'El refrigerador Bespoke de Samsung representa la cúspide de la tecnología de conservación en el hogar. Diseñado con paneles frontales personalizables en acabados premium, cuenta con pantalla inteligente táctil Family Hub integrada, conectividad Wi-Fi completa y un sistema de enfriamiento independiente triple que mantiene la temperatura y humedad perfectas. Ideal para cocinas sofisticadas.',
+  sku: 'LX-REF-BESPOKE-4P',
+  rating: 4.9,
+  reviewCount: 28,
+  badge: 'Nuevo',
+  inStock: true,
+  images: [
+    '/refrigerador.png',
+    '/cava.png',
+    'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=600&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1574269909862-7e1d70bb8078?q=80&w=600&auto=format&fit=crop',
+  ],
+};
+
+const REVIEWS = [
+  { initials: 'JD', name: 'Julián D.', rating: 5, text: '"La calidad de conservación de este refrigerador es excepcional. Se nota que es un producto de gama alta desde el primer día. Los paneles Bespoke lucen increíbles en mi cocina y la pantalla inteligente es súper práctica."', date: '12 de Marzo, 2024', color: 'var(--primary-fixed)' },
+  { initials: 'SA', name: 'Sara A.', rating: 5, text: '"Una inversión que vale cada centavo. La doble zona de enfriamiento es perfecta, el dispensador de agua oculto es comodísimo y no hace absolutamente nada de ruido. Totalmente recomendado."', date: '28 de Febrero, 2024', color: 'var(--tertiary-fixed-dim)' },
+];
+
+const RELATED = [
+  { name: 'Cava de Vinos Sommelier', price: 1800, image: '/cava.png', slug: 'cava-vinos-sommelier' },
+  { name: 'Horno de Convección Pro', price: 1250, image: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=600&auto=format&fit=crop', slug: 'horno-conveccion-pro' },
+  { name: 'Parrilla de Inducción FlexiZone', price: 899, image: 'https://images.unsplash.com/photo-1506084868230-bb9d95c24759?q=80&w=600&auto=format&fit=crop', slug: 'parrilla-induccion-flexizone' },
+  { name: 'Cafetera Espresso Touch', price: 1450, image: 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?q=80&w=600&auto=format&fit=crop', slug: 'cafetera-espresso-barista-touch' },
+];
+
+export default function ProductoPage() {
+  const { addItem } = useCart();
+  const params = useParams();
+  const [product, setProduct] = useState(DEFAULT_PRODUCT);
+  const [selectedImage, setSelectedImage] = useState(0);
+  const [quantity, setQuantity] = useState(1);
+  const [added, setAdded] = useState(false);
+
+  useEffect(() => {
+    async function fetchProduct() {
+      if (!params?.slug) return;
+      const { data } = await supabase
+        .from('products')
+        .select('*, categories(name)')
+        .eq('slug', params.slug)
+        .single();
+      
+      if (data) {
+        setProduct({
+          id: data.id,
+          name: data.name,
+          price: data.price,
+          description: data.description || DEFAULT_PRODUCT.description,
+          sku: data.sku || 'LX-PROD-GENERIC',
+          rating: data.rating || 4.8,
+          reviewCount: data.review_count || 15,
+          badge: data.badge,
+          inStock: data.stock > 0,
+          images: data.images?.length ? data.images : DEFAULT_PRODUCT.images,
+          category: data.categories?.name,
+        });
+      }
+    }
+    fetchProduct();
+  }, [params?.slug]);
+
+  const handleAddToCart = () => {
+    addItem({
+      id: product.id || 'default-id',
+      name: product.name,
+      price: product.price,
+      image: product.images[0],
+      category: product.category || 'Electrodomésticos',
+      quantity,
+    });
+    setAdded(true);
+    setTimeout(() => setAdded(false), 2000);
+  };
+
+  return (
+    <div style={{ maxWidth: 'var(--max-width)', margin: '0 auto', padding: 'var(--space-md) var(--margin-desktop)' }}>
+      {/* Breadcrumbs */}
+      <nav style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)', marginBottom: 'var(--space-lg)' }}>
+        <Link href="/" className="text-label-sm" style={{ color: 'var(--on-surface-variant)' }}>Inicio</Link>
+        <span className="material-symbols-outlined" style={{ fontSize: 14, color: 'var(--on-surface-variant)' }}>chevron_right</span>
+        <Link href="/tienda" className="text-label-sm" style={{ color: 'var(--on-surface-variant)' }}>Tienda</Link>
+        <span className="material-symbols-outlined" style={{ fontSize: 14, color: 'var(--on-surface-variant)' }}>chevron_right</span>
+        <span className="text-label-sm" style={{ color: 'var(--primary)', fontWeight: 700 }}>{product.name}</span>
+      </nav>
+
+      {/* Product Hero */}
+      <div style={{ display: 'grid', gridTemplateColumns: '7fr 5fr', gap: 'var(--space-xl)', marginBottom: 'var(--space-xl)' }}>
+        {/* Gallery */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}>
+          <div style={{
+            position: 'relative',
+            aspectRatio: '1',
+            overflow: 'hidden',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--surface-container-low)',
+            boxShadow: 'var(--shadow-sm)',
+          }}>
+            <img
+              src={product.images[selectedImage]}
+              alt={product.name}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.7s' }}
+              onMouseEnter={e => e.target.style.transform = 'scale(1.05)'}
+              onMouseLeave={e => e.target.style.transform = 'scale(1)'}
+            />
+            <button style={{
+              position: 'absolute', top: 16, right: 16,
+              background: 'rgba(255,255,255,0.8)', backdropFilter: 'blur(8px)',
+              padding: 8, borderRadius: 'var(--radius-full)',
+              boxShadow: 'var(--shadow-sm)',
+            }}>
+              <span className="material-symbols-outlined" style={{ color: 'var(--primary)' }}>favorite</span>
+            </button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-sm)' }}>
+            {product.images.map((img, i) => (
+              <div
+                key={i}
+                onClick={() => setSelectedImage(i)}
+                style={{
+                  aspectRatio: '1',
+                  borderRadius: 'var(--radius)',
+                  overflow: 'hidden',
+                  border: i === selectedImage ? '2px solid var(--secondary)' : '1px solid var(--outline-variant)',
+                  opacity: i === selectedImage ? 1 : 0.7,
+                  cursor: 'pointer',
+                  transition: 'opacity 0.2s',
+                }}
+                onMouseEnter={e => { if (i !== selectedImage) e.currentTarget.style.opacity = '1'; }}
+                onMouseLeave={e => { if (i !== selectedImage) e.currentTarget.style.opacity = '0.7'; }}
+              >
+                <img src={img} alt={`Vista ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Product Info */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
+          <div>
+            {product.badge && <span className="badge badge-info text-label-md">{product.badge}</span>}
+            <h1 className="text-display-lg" style={{ color: 'var(--on-surface)', marginTop: 16 }}>{product.name}</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginTop: 8 }}>
+              <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
+                {[1,2,3,4].map(i => (
+                  <span key={i} className="material-symbols-outlined filled">star</span>
+                ))}
+                <span className="material-symbols-outlined">star_half</span>
+              </div>
+              <span className="text-label-md" style={{ color: 'var(--on-surface-variant)' }}>({product.reviewCount} Reseñas)</span>
+            </div>
+          </div>
+
+          <div className="text-headline-md" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+            {formatPrice(product.price)}
+          </div>
+
+          <p className="text-body-md" style={{ color: 'var(--on-surface-variant)', lineHeight: 1.7 }}>
+            {product.description}
+          </p>
+
+          <div style={{
+            display: 'flex', flexDirection: 'column', gap: 'var(--space-xs)',
+            padding: 'var(--space-sm) 0',
+            borderTop: '1px solid var(--outline-variant)',
+            borderBottom: '1px solid var(--outline-variant)',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-label-md" style={{ color: 'var(--on-surface-variant)' }}>SKU:</span>
+              <span className="text-label-md">{product.sku}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span className="text-label-md" style={{ color: 'var(--on-surface-variant)' }}>Disponibilidad:</span>
+              <span className="text-label-md" style={{ color: 'var(--on-tertiary-container)', fontWeight: 700 }}>
+                {product.inStock ? 'En Stock' : 'Agotado'}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)', marginTop: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
+              <div className="qty-selector">
+                <button onClick={() => setQuantity(Math.max(1, quantity - 1))}>
+                  <span className="material-symbols-outlined" style={{ fontSize: 18 }}>remove</span>
+                </button>
+                <input type="number" value={quantity} readOnly min="1" />
+                <button onClick={() => setQuantity(quantity + 1)}>
+                  <span className="material-symbols-outlined" style={{ fontSize: 18 }}>add</span>
+                </button>
+              </div>
+              <button
+                className="btn btn-primary"
+                style={{ flex: 1, textTransform: 'uppercase', letterSpacing: '0.05em' }}
+                onClick={handleAddToCart}
+                disabled={!product.inStock}
+              >
+                {added ? 'AGREGADO' : 'AGREGAR AL CARRITO'}
+              </button>
+            </div>
+            <button className="btn btn-secondary btn-full" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              COMPRAR AHORA
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)', marginTop: 'var(--space-lg)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+              <span className="material-symbols-outlined" style={{ color: 'var(--on-tertiary-container)' }}>local_shipping</span>
+              <span className="text-label-sm">Envío de Lujo Express</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+              <span className="material-symbols-outlined" style={{ color: 'var(--on-tertiary-container)' }}>verified</span>
+              <span className="text-label-sm">Garantía Oficial de 2 Años</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Reviews */}
+      <section style={{ marginTop: 'var(--space-xl)', paddingTop: 'var(--space-xl)', borderTop: '1px solid var(--outline-variant)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 'var(--space-lg)' }}>
+          <div>
+            <h2 className="text-headline-md">Reseñas de Clientes</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginTop: 8 }}>
+              <span className="text-display-lg" style={{ color: 'var(--primary)' }}>{product.rating}</span>
+              <div>
+                <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
+                  {[1,2,3,4,5].map(i => (
+                    <span key={i} className="material-symbols-outlined filled">star</span>
+                  ))}
+                </div>
+                <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)' }}>Basado en {product.reviewCount} reseñas</span>
+              </div>
+            </div>
+          </div>
+          <button className="btn btn-secondary">Escribir Reseña</button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
+          {REVIEWS.map((review, i) => (
+            <div key={i} style={{
+              backgroundColor: 'var(--surface-container-lowest)',
+              padding: 'var(--space-md)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: 'var(--shadow-sm)',
+              border: '1px solid rgba(198,198,205,0.3)',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-sm)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+                  <div style={{
+                    width: 40, height: 40, borderRadius: 'var(--radius-full)',
+                    backgroundColor: review.color,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontWeight: 700, color: 'var(--on-primary-fixed)',
+                  }}>{review.initials}</div>
+                  <div>
+                    <p className="text-label-md">{review.name}</p>
+                    <span className="text-label-sm" style={{ color: 'var(--on-tertiary-container)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 14 }}>check_circle</span> Comprador Verificado
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
+                  {[1,2,3,4,5].map(j => (
+                    <span key={j} className="material-symbols-outlined filled" style={{ fontSize: 18 }}>star</span>
+                  ))}
+                </div>
+              </div>
+              <p className="text-body-md" style={{ lineHeight: 1.7 }}>{review.text}</p>
+              <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)', display: 'block', marginTop: 16 }}>{review.date}</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-lg)' }}>
+          <button className="btn-text text-label-md" style={{ color: 'var(--primary)' }}>Ver las {product.reviewCount} Reseñas</button>
+        </div>
+      </section>
+
+      {/* Related */}
+      <section style={{ marginTop: 'var(--space-xl)', paddingTop: 'var(--space-xl)' }}>
+        <h2 className="text-headline-md" style={{ marginBottom: 'var(--space-lg)' }}>Completa tu Cocina</h2>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-md)' }}>
+          {RELATED.map((item, i) => (
+            <Link href={`/producto/${item.slug}`} key={i} style={{ cursor: 'pointer', display: 'block' }}>
+              <div style={{
+                position: 'relative', aspectRatio: '3/4', overflow: 'hidden',
+                borderRadius: 'var(--radius)', backgroundColor: 'var(--surface-container-low)',
+                marginBottom: 'var(--space-sm)',
+              }}>
+                <img
+                  src={item.image}
+                  alt={item.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.5s' }}
+                  onMouseEnter={e => e.target.style.transform = 'scale(1.1)'}
+                  onMouseLeave={e => e.target.style.transform = 'scale(1)'}
+                />
+              </div>
+              <h3 className="text-label-md" style={{ color: 'var(--on-surface)' }}>{item.name}</h3>
+              <p className="text-body-sm" style={{ color: 'var(--on-surface-variant)' }}>{formatPrice(item.price)}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
