@@ -6,6 +6,8 @@ import { formatPrice } from '@/lib/utils';
 import { useCart } from '@/context/CartContext';
 import { supabase } from '@/lib/supabase';
 import { useParams } from 'next/navigation';
+import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationContext';
 
 const DEFAULT_PRODUCT = {
   name: 'Refrigerador Smart Bespoke 4 Puertas',
@@ -38,11 +40,51 @@ const RELATED = [
 
 export default function ProductoPage() {
   const { addItem } = useCart();
+  const { user, profile } = useAuth();
+  const { showToast } = useNotifications();
   const params = useParams();
+  
   const [product, setProduct] = useState(DEFAULT_PRODUCT);
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+
+  // Dynamic reviews states
+  const [reviews, setReviews] = useState([]);
+  const [reviewsCount, setReviewsCount] = useState(0);
+  const [averageRating, setAverageRating] = useState(4.8);
+
+  // New review form states
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [newRating, setNewRating] = useState(5);
+  const [newComment, setNewComment] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  async function fetchReviews(productId) {
+    if (!productId) return;
+    try {
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('*')
+        .eq('product_id', productId)
+        .order('created_at', { ascending: false });
+      
+      if (error) throw error;
+      if (data) {
+        setReviews(data);
+        setReviewsCount(data.length);
+        if (data.length > 0) {
+          const sum = data.reduce((acc, curr) => acc + curr.rating, 0);
+          setAverageRating(Math.round((sum / data.length) * 10) / 10);
+        } else {
+          setAverageRating(0);
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching reviews:', err);
+    }
+  }
 
   useEffect(() => {
     async function fetchProduct() {
@@ -54,7 +96,7 @@ export default function ProductoPage() {
         .single();
       
       if (data) {
-        setProduct({
+        const prodData = {
           id: data.id,
           name: data.name,
           price: data.price,
@@ -66,11 +108,23 @@ export default function ProductoPage() {
           inStock: data.stock > 0,
           images: data.images?.length ? data.images : DEFAULT_PRODUCT.images,
           category: data.categories?.name,
-        });
+        };
+        setProduct(prodData);
+        // Fetch real reviews
+        await fetchReviews(data.id);
       }
     }
     fetchProduct();
   }, [params?.slug]);
+
+  // Autofill name from profile/email
+  useEffect(() => {
+    if (profile?.full_name) {
+      setNewUserName(profile.full_name);
+    } else if (user?.email) {
+      setNewUserName(user.email.split('@')[0]);
+    }
+  }, [user, profile]);
 
   const handleAddToCart = () => {
     addItem({
@@ -84,6 +138,69 @@ export default function ProductoPage() {
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
   };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!newComment.trim()) {
+      showToast('Error', 'Por favor escribe un comentario', 'error');
+      return;
+    }
+    if (!newUserName.trim() && !user) {
+      showToast('Error', 'Por favor ingresa tu nombre', 'error');
+      return;
+    }
+
+    setSubmittingReview(true);
+    try {
+      const reviewData = {
+        product_id: product.id,
+        user_id: user?.id || null,
+        user_name: newUserName || 'Anónimo',
+        rating: newRating,
+        comment: newComment.trim(),
+      };
+
+      const { error } = await supabase
+        .from('reviews')
+        .insert(reviewData);
+
+      if (error) throw error;
+
+      showToast('¡Reseña Creada!', 'Tu opinión ha sido registrada correctamente.', 'success');
+      
+      // Clear comment and close form
+      setNewComment('');
+      setShowReviewForm(false);
+      
+      // Reload reviews
+      await fetchReviews(product.id);
+    } catch (err) {
+      console.error('Error submitting review:', err);
+      showToast('Error', 'No se pudo registrar tu reseña. Inténtalo de nuevo.', 'error');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const renderStars = (rating, size = 18) => {
+    const stars = [];
+    const fullStars = Math.floor(rating);
+    const hasHalf = rating % 1 >= 0.5;
+    
+    for (let i = 1; i <= 5; i++) {
+      if (i <= fullStars) {
+        stars.push(<span key={i} className="material-symbols-outlined filled" style={{ fontSize: size, color: 'var(--secondary-container)' }}>star</span>);
+      } else if (i === fullStars + 1 && hasHalf) {
+        stars.push(<span key={i} className="material-symbols-outlined" style={{ fontSize: size, color: 'var(--secondary-container)' }}>star_half</span>);
+      } else {
+        stars.push(<span key={i} className="material-symbols-outlined" style={{ fontSize: size, color: 'var(--outline-variant)' }}>star</span>);
+      }
+    }
+    return stars;
+  };
+
+  const displayRating = reviewsCount > 0 ? averageRating : product.rating;
+  const displayReviewCount = reviewsCount > 0 ? reviewsCount : product.reviewCount;
 
   return (
     <div style={{ maxWidth: 'var(--max-width)', margin: '0 auto', padding: 'var(--space-md) var(--margin-desktop)' }}>
@@ -154,12 +271,9 @@ export default function ProductoPage() {
             <h1 className="text-display-lg" style={{ color: 'var(--on-surface)', marginTop: 16 }}>{product.name}</h1>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginTop: 8 }}>
               <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
-                {[1,2,3,4].map(i => (
-                  <span key={i} className="material-symbols-outlined filled">star</span>
-                ))}
-                <span className="material-symbols-outlined">star_half</span>
+                {renderStars(displayRating, 18)}
               </div>
-              <span className="text-label-md" style={{ color: 'var(--on-surface-variant)' }}>({product.reviewCount} Reseñas)</span>
+              <span className="text-label-md" style={{ color: 'var(--on-surface-variant)' }}>({displayReviewCount} Reseñas)</span>
             </div>
           </div>
 
@@ -233,57 +347,146 @@ export default function ProductoPage() {
           <div>
             <h2 className="text-headline-md">Reseñas de Clientes</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', marginTop: 8 }}>
-              <span className="text-display-lg" style={{ color: 'var(--primary)' }}>{product.rating}</span>
+              <span className="text-display-lg" style={{ color: 'var(--primary)' }}>{displayRating}</span>
               <div>
                 <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
-                  {[1,2,3,4,5].map(i => (
-                    <span key={i} className="material-symbols-outlined filled">star</span>
-                  ))}
+                  {renderStars(displayRating, 18)}
                 </div>
-                <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)' }}>Basado en {product.reviewCount} reseñas</span>
+                <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)' }}>Basado en {displayReviewCount} {displayReviewCount === 1 ? 'reseña' : 'reseñas'}</span>
               </div>
             </div>
           </div>
-          <button className="btn btn-secondary">Escribir Reseña</button>
+          <button 
+            className="btn btn-secondary"
+            onClick={() => setShowReviewForm(!showReviewForm)}
+          >
+            {showReviewForm ? 'Cerrar Formulario' : 'Escribir Reseña'}
+          </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
-          {REVIEWS.map((review, i) => (
-            <div key={i} style={{
-              backgroundColor: 'var(--surface-container-lowest)',
-              padding: 'var(--space-md)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: 'var(--shadow-sm)',
-              border: '1px solid rgba(198,198,205,0.3)',
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-sm)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
-                  <div style={{
-                    width: 40, height: 40, borderRadius: 'var(--radius-full)',
-                    backgroundColor: review.color,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontWeight: 700, color: 'var(--on-primary-fixed)',
-                  }}>{review.initials}</div>
-                  <div>
-                    <p className="text-label-md">{review.name}</p>
-                    <span className="text-label-sm" style={{ color: 'var(--on-tertiary-container)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <span className="material-symbols-outlined" style={{ fontSize: 14 }}>check_circle</span> Comprador Verificado
-                    </span>
+        {/* Formulario de Reseña */}
+        {showReviewForm && (
+          <div className="fade-in" style={{
+            backgroundColor: 'var(--surface-container-low)',
+            border: '1px solid var(--outline-variant)',
+            borderRadius: 'var(--radius-md)',
+            padding: 'var(--space-md) var(--space-lg)',
+            marginBottom: 'var(--space-lg)',
+          }}>
+            <h3 className="text-headline-sm" style={{ marginBottom: 'var(--space-sm)', color: 'var(--primary)' }}>Escribe tu Reseña</h3>
+            <form onSubmit={handleSubmitReview} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
+                <div>
+                  <label className="input-label">Tu Nombre</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="Ej. Juan Pérez"
+                    value={newUserName}
+                    onChange={e => setNewUserName(e.target.value)}
+                    required
+                    disabled={!!profile?.full_name}
+                  />
+                </div>
+                <div>
+                  <label className="input-label">Calificación</label>
+                  <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
+                    {[1, 2, 3, 4, 5].map(star => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setNewRating(star)}
+                        style={{ color: 'var(--secondary-container)', cursor: 'pointer', background: 'none', border: 'none' }}
+                      >
+                        <span className="material-symbols-outlined filled" style={{ fontSize: 28, color: star <= newRating ? 'var(--secondary-container)' : 'var(--outline-variant)' }}>
+                          star
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
-                  {[1,2,3,4,5].map(j => (
-                    <span key={j} className="material-symbols-outlined filled" style={{ fontSize: 18 }}>star</span>
-                  ))}
-                </div>
               </div>
-              <p className="text-body-md" style={{ lineHeight: 1.7 }}>{review.text}</p>
-              <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)', display: 'block', marginTop: 16 }}>{review.date}</span>
-            </div>
-          ))}
-        </div>
+              <div>
+                <label className="input-label">Tu Comentario</label>
+                <textarea
+                  className="input"
+                  rows="4"
+                  placeholder="Comparte tu experiencia con este electrodoméstico de lujo..."
+                  value={newComment}
+                  onChange={e => setNewComment(e.target.value)}
+                  required
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: 8 }}>
+                <button type="submit" className="btn btn-primary" disabled={submittingReview}>
+                  {submittingReview ? 'Enviando...' : 'Enviar Reseña'}
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowReviewForm(false)}>
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {reviews.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: 'var(--space-xl) 0', color: 'var(--on-surface-variant)' }}>
+            <span className="material-symbols-outlined" style={{ fontSize: 48, marginBottom: 'var(--space-xs)', color: 'var(--outline)' }}>rate_review</span>
+            <p className="text-body-md" style={{ margin: 0 }}>Aún no hay reseñas para este producto.</p>
+            <p className="text-body-sm" style={{ color: 'var(--outline)', margin: '4px 0 0 0' }}>¡Sé el primero en compartir tu opinión!</p>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
+            {reviews.map((review, i) => {
+              const initials = review.user_name ? review.user_name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'U';
+              const colors = ['var(--primary-fixed)', 'var(--tertiary-fixed-dim)', 'var(--secondary-fixed)', '#d3e4fe', '#ffdbca'];
+              const avatarColor = colors[i % colors.length];
+              
+              return (
+                <div key={review.id || i} className="fade-in" style={{
+                  backgroundColor: 'var(--surface-container-lowest)',
+                  padding: 'var(--space-md)',
+                  borderRadius: 'var(--radius-md)',
+                  boxShadow: 'var(--shadow-sm)',
+                  border: '1px solid rgba(198,198,205,0.3)',
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-sm)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+                      <div style={{
+                        width: 40, height: 40, borderRadius: 'var(--radius-full)',
+                        backgroundColor: avatarColor,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 700, color: 'var(--on-primary-fixed)',
+                      }}>{initials}</div>
+                      <div>
+                        <p className="text-label-md" style={{ margin: 0 }}>{review.user_name}</p>
+                        {review.user_id && (
+                          <span className="text-label-sm" style={{ color: 'var(--on-tertiary-container)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: 14 }}>check_circle</span> Comprador Verificado
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', color: 'var(--secondary-container)' }}>
+                      {[1,2,3,4,5].map(j => (
+                        <span key={j} className="material-symbols-outlined filled" style={{ fontSize: 18, color: j <= review.rating ? 'var(--secondary-container)' : 'var(--outline-variant)' }}>star</span>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-body-md" style={{ lineHeight: 1.7, margin: 0 }}>"{review.comment}"</p>
+                  <span className="text-label-sm" style={{ color: 'var(--on-surface-variant)', display: 'block', marginTop: 16 }}>
+                    {new Date(review.created_at).toLocaleDateString('es-SV', { day: 'numeric', month: 'long', year: 'numeric' })}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--space-lg)' }}>
-          <button className="btn-text text-label-md" style={{ color: 'var(--primary)' }}>Ver las {product.reviewCount} Reseñas</button>
+          <button className="btn-text text-label-md" style={{ color: 'var(--primary)' }}>
+            Ver las {displayReviewCount} {displayReviewCount === 1 ? 'Reseña' : 'Reseñas'}
+          </button>
         </div>
       </section>
 
